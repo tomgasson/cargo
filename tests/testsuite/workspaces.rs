@@ -1991,6 +1991,44 @@ Caused by:
         .run();
 }
 
+#[cargo_test]
+fn glob_empty_dir_skipped() {
+    // An empty directory (no Cargo.toml) matched by a glob should be silently
+    // skipped. This is the common scenario where git leaves behind empty
+    // directories after a package has been removed.
+    let p = project()
+        .file(
+            "Cargo.toml",
+            r#"
+                [workspace]
+                members = ["crates/*"]
+            "#,
+        )
+        .file(
+            "crates/bar/Cargo.toml",
+            r#"
+                [package]
+                name = "bar"
+                version = "0.1.0"
+                edition = "2015"
+            "#,
+        )
+        .file("crates/bar/src/lib.rs", "")
+        // `crates/empty` exists as a directory but has no Cargo.toml,
+        // simulating a directory left behind by git after package removal.
+        .dir("crates/empty");
+    let p = p.build();
+
+    // The workspace should load successfully, containing only `bar`.
+    p.cargo("check")
+        .with_stderr_data(str![[r#"
+[CHECKING] bar v0.1.0 ([ROOT]/foo/crates/bar)
+[FINISHED] `dev` profile [unoptimized + debuginfo] target(s) in [ELAPSED]s
+
+"#]])
+        .run();
+}
+
 /// This is a freshness test for feature use with workspaces.
 ///
 /// `feat_lib` is used by `caller1` and `caller2`, but with different features enabled.

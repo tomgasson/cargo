@@ -243,6 +243,7 @@ pub struct ProjectBuilder {
     root: Project,
     files: Vec<FileBuilder>,
     symlinks: Vec<SymlinkBuilder>,
+    dirs: Vec<PathBuf>,
     no_manifest: bool,
 }
 
@@ -267,6 +268,7 @@ impl ProjectBuilder {
             root: Project { root },
             files: vec![],
             symlinks: vec![],
+            dirs: vec![],
             no_manifest: false,
         }
     }
@@ -317,6 +319,13 @@ impl ProjectBuilder {
         self
     }
 
+    /// Adds an empty directory to the project.
+    /// package from a workspace.
+    pub fn dir<B: AsRef<Path>>(mut self, path: B) -> Self {
+        self.dirs.push(self.root.root().join(path));
+        self
+    }
+
     pub fn no_manifest(mut self) -> Self {
         self.no_manifest = true;
         self
@@ -356,6 +365,10 @@ impl ProjectBuilder {
 
         for symlink in self.symlinks.iter_mut() {
             symlink.mk();
+        }
+
+        for dir in &self.dirs {
+            dir.mkdir_p();
         }
 
         let ProjectBuilder { root, .. } = self;

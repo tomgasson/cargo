@@ -878,6 +878,20 @@ impl<'gctx> Workspace<'gctx> {
 
         for (path, glob) in &members_paths {
             self.find_path_deps(&path.join("Cargo.toml"), &root_manifest_path, false)
+                .or_else(|e| {
+                    // If this path came from a glob pattern and the directory
+                    // contains no files at all (recursively), silently skip it —
+                    // it's not a package. This handles the common case where git
+                    // leaves behind empty directory trees after package removal:
+                    // git removes files but not the directories that contained them.
+                    // If the directory has any files (e.g. `src/main.rs`) but no
+                    // `Cargo.toml`, the error is a real mistake and is surfaced.
+                    if glob.is_some() && !has_files(path) {
+                        Ok(())
+                    } else {
+                        Err(e)
+                    }
+                })
                 .with_context(|| {
                     format!(
                         "failed to load manifest for workspace member `{}`\n\
@@ -960,13 +974,16 @@ impl<'gctx> Workspace<'gctx> {
         }
 
         debug!("find_path_deps - {}", manifest_path.display());
-        self.members.push(manifest_path.clone());
 
         let candidates = {
             let pkg = match *self.packages.load(&manifest_path)? {
                 MaybePackage::Package(ref p) => p,
-                MaybePackage::Virtual(_) => return Ok(()),
+                MaybePackage::Virtual(_) => {
+                    self.members.push(manifest_path.clone());
+                    return Ok(());
+                }
             };
+            self.members.push(manifest_path.clone());
             self.member_ids.insert(pkg.package_id());
             pkg.dependencies()
                 .iter()
@@ -2437,6 +2454,17 @@ fn find_workspace_root_with_loader(
         }
     }
     Ok(None)
+}
+
+/// Returns `true` if `path` contains at least one file anywhere in its tree.
+///
+/// Used to distinguish git-abandoned directory trees (no files) from directories
+/// that are genuinely missing a `Cargo.toml` due to a developer mistake.
+fn has_files(path: &Path) -> bool {
+    walkdir::WalkDir::new(path)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .any(|e| e.file_type().is_file())
 }
 
 fn read_root_pointer(member_manifest: &Path, root_link: &str) -> PathBuf {
